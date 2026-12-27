@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.omar-ayman-ali.wifi-usage",
+  "name": "Wifi Usage",
+  "version": "1.0.0",
+  "author": "Omar Ali",
+  "license": "MIT",
+  "description": "Downloads and uploads of every app, per Wi-Fi network, for today, the last 7 or 30 days, or all time.",
+  "kinds": [
+    "service",
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "service": "Service.qml",
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Wifi Usage",
+    "description": "Per-app Wi-Fi downloads and uploads, with a dropdown for each network",
+    "category": "Network",
+    "aliases": [
+      "wifi",
+      "data usage",
+      "bandwidth",
+      "traffic"
+    ],
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "showTotal": false
+    },
+    "schema": [
+      {
+        "key": "showTotal",
+        "type": "boolean",
+        "label": "Show today's total on the bar",
+        "description": "Display today's Wi-Fi data beside the icon. Horizontal bars only.",
+        "defaultValue": false
+      }
+    ]
+  }
+}
