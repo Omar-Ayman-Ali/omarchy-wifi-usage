@@ -29,7 +29,7 @@ Panel {
   readonly property string range: service ? service.range : "day"
 
   // Networks the user opened or closed by hand. The rest follow the default:
-  // the connected network open, the others closed.
+  // the network in use open, the others closed.
   property var toggled: ({})
 
   // `omarchy bar set` stores a plain "true" as text.
@@ -56,6 +56,10 @@ Panel {
   onUnderFullscreenChanged: syncTotal()
   function syncTotal() {
     if (!underFullscreen) totalText = liveTotalText
+  }
+
+  function networkLabel(network) {
+    return network.wired ? "Ethernet" : network.name
   }
 
   function isExpanded(network) {
@@ -148,7 +152,7 @@ Panel {
     bar: root.bar
     text: "\u{f04e2}"
     foreground: root.barForeground
-    tooltipText: root.liveTotalText !== "" ? "Wi-Fi today: " + root.liveTotalText : "Wi-Fi usage"
+    tooltipText: root.liveTotalText !== "" ? "Network today: " + root.liveTotalText : "Network usage"
     onPressed: root.toggle()
   }
 

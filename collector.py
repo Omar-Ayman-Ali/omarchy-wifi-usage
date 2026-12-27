@@ -1,17 +1,17 @@
 #!/usr/bin/python3
-"""Per-app Wi-Fi usage collector for the Wifi Usage Omarchy plugin.
+"""Per-app network usage collector for the Wifi Usage Omarchy plugin.
 
 Service.qml keeps exactly one of these running. It makes no network requests
 and needs no privileges:
 
-  * /sys/class/net/<wifi>/statistics gives the true total for the adapter.
+  * /sys/class/net/<adapter>/statistics gives an adapter's true total.
   * `ss` gives the kernel's byte counters for every TCP connection, and which
     of the user's processes owns it.
   * Whatever the connections don't explain (UDP/QUIC, packet headers, very
     short connections) is stored under the empty app name, shown as "Other".
 
 If the user has given nethogs its packet-capture capabilities, it is used for
-traffic sent straight over Wi-Fi instead, which attributes UDP/QUIC as well.
+traffic sent straight over an adapter instead, which attributes UDP/QUIC as well.
 
 Protocol: one command per line on stdin ("watch <range>" or "unwatch"), one
 JSON report per line on stdout. End of input ends the collector.
@@ -32,6 +32,8 @@ import time
 
 PLUGIN_ID = "io.github.omar-ayman-ali.wifi-usage"
 OTHER = ""
+# Stored as the network name for cables. No SSID can be this long.
+WIRED = "ethernet:every-cable-shares-this-one-name"
 TICK = 3
 IDLE_REPORT = 60
 SSID_REFRESH = 30
@@ -65,7 +67,7 @@ def read_int(path):
 def run(*argv):
     """A command's output, or None if it failed."""
     try:
-        done = subprocess.run(argv, capture_output=True, text=True, errors="replace",
+        done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
                               timeout=10, env={**os.environ, "LC_ALL": "C"})
     except (OSError, subprocess.SubprocessError):
         return None
@@ -282,13 +284,22 @@ class Nethogs:
 # ------------------------------------------------------------- interfaces
 
 
-def wifi_interfaces():
+def physical_adapters():
+    """{name: whether it is wired}, leaving out bridges, tunnels and containers."""
     try:
         names = os.listdir(NET)
     except OSError:
-        return []
-    return [n for n in names if os.path.exists("%s/%s/phy80211" % (NET, n))
-            or os.path.isdir("%s/%s/wireless" % (NET, n))]
+        return {}
+    return {n: not (os.path.exists("%s/%s/phy80211" % (NET, n)) or os.path.isdir("%s/%s/wireless" % (NET, n)))
+            for n in names if os.path.exists("%s/%s/device" % (NET, n))}
+
+
+def master_of(name):
+    """The bridge or bond an adapter belongs to, which then holds its address."""
+    try:
+        return os.path.basename(os.readlink("%s/%s/master" % (NET, name)))
+    except OSError:
+        return None
 
 
 def is_tunnel(name):
@@ -336,11 +347,12 @@ def uplink():
     return best[1] if best else None
 
 
-class Wifi:
+class Adapter:
     """One adapter: its counters and the network it is on."""
 
-    def __init__(self, name):
+    def __init__(self, name, wired=False):
         self.name = name
+        self.wired = wired
         self.ssid = None
         self.signature = None
         self.checked = 0
@@ -355,7 +367,7 @@ class Wifi:
             # Keep the name for this step, so the last bytes go where they belong.
             return
         if changed or self.ssid is None or now - self.checked > SSID_REFRESH:
-            ssid = active_ssid(self.name)
+            ssid = WIRED if self.wired else active_ssid(self.name)
             self.checked = now
             if changed or ssid:
                 self.ssid = ssid
@@ -431,7 +443,7 @@ def range_start(name, now=None):
     return int(start.timestamp())
 
 
-def build_report(store, name, current, attributes_udp):
+def build_report(store, name, current, attributes_udp, connected=()):
     networks = {}
     for network, app, rx, tx in store.totals(range_start(name)):
         entry = networks.setdefault(network, {"name": network, "rx": 0, "tx": 0, "apps": []})
@@ -439,11 +451,12 @@ def build_report(store, name, current, attributes_udp):
         entry["tx"] += tx
         if rx > 0 or tx > 0:
             entry["apps"].append({"name": app, "rx": max(0, rx), "tx": max(0, tx)})
-    for ssid in current:
+    for ssid in [*current, *connected]:
         networks.setdefault(ssid, {"name": ssid, "rx": 0, "tx": 0, "apps": []})
     for entry in networks.values():
         entry["rx"], entry["tx"] = max(0, entry["rx"]), max(0, entry["tx"])
         entry["current"] = entry["name"] in current
+        entry["wired"] = entry["name"] == WIRED
         # Biggest first, with the unattributed remainder always last.
         entry["apps"].sort(key=lambda a: (a["name"] == OTHER, -(a["rx"] + a["tx"]), a["name"]))
     today = [(rx, tx) for _, _, rx, tx in store.totals(range_start("day"))]
@@ -464,18 +477,22 @@ class Collector:
         self.store = store
         self.sockets = Sockets()
         self.nethogs = Nethogs()
-        self.wifis = {}
+        self.adapters = {}
+        self.carrier = None
 
     def step(self):
-        names = wifi_interfaces()
-        self.wifis = {n: self.wifis.get(n) or Wifi(n) for n in names}
-        for wifi in self.wifis.values():
-            wifi.refresh_network()
+        names = physical_adapters()
+        self.adapters = {n: self.adapters.get(n) or Adapter(n, wired) for n, wired in names.items()}
+        for adapter in self.adapters.values():
+            adapter.refresh_network()
+        # What a bridge or bond holds belongs to the adapter under it.
+        members = {master: n for n in names if (master := master_of(n))}
         self.nethogs.ensure([n for n in names if is_up(n)])
 
         packets = self.nethogs.step()
         local = addresses()
         carrier = uplink()
+        carrier = self.carrier = members.get(carrier, carrier)
         apps = {n: {} for n in names}
 
         def credit(name, app, rx, tx):
@@ -487,6 +504,7 @@ class Collector:
             name = local.get(here)
             if name is None or peer in local:
                 continue  # Gone, or this machine talking to itself.
+            name = members.get(name, name)
             if name in apps:
                 if not self.nethogs.active:
                     credit(name, app, rx, tx)
@@ -498,14 +516,19 @@ class Collector:
             if target:
                 credit(target, app, rx, tx)
 
-        for name, wifi in self.wifis.items():
-            wifi.step(apps[name])
-            ssid, done = wifi.take()
+        for name, adapter in self.adapters.items():
+            adapter.step(apps[name])
+            ssid, done = adapter.take()
             if ssid and done:
                 self.store.add(ssid, done)
 
+    def connected(self):
+        return sorted({a.ssid for a in self.adapters.values() if a.ssid})
+
     def current(self):
-        return sorted({w.ssid for w in self.wifis.values() if w.ssid})
+        """The network in use: with several connected, the default route's."""
+        used = self.adapters.get(self.carrier)
+        return [used.ssid] if used and used.ssid else self.connected()
 
 
 def lock_state(folder):
@@ -555,7 +578,8 @@ def main():
                 collector.step()
                 due = now + TICK
             if force or (watching and ticked) or reported is None or now - reported >= IDLE_REPORT:
-                report = build_report(collector.store, selected, collector.current(), collector.nethogs.active)
+                report = build_report(collector.store, selected, collector.current(),
+                                      collector.nethogs.active, collector.connected())
                 print(json.dumps(report), flush=True)
                 reported = now
     except BrokenPipeError:

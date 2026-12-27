@@ -17,6 +17,7 @@ PanelKeyCatcher {
   readonly property color dim: Qt.darker(foreground, 1.4)
   readonly property string fontFamily: host.bar ? host.bar.fontFamily : Style.font.family
   readonly property var report: host.report
+  readonly property var inUse: report ? report.networks.filter(function(n) { return n.current }) : []
   readonly property int networkHeight: Style.space(34)
   readonly property int appHeight: Style.space(30)
   readonly property int amountWidth: Style.space(72)
@@ -24,7 +25,7 @@ PanelKeyCatcher {
   readonly property string message: {
     if (host.service && host.service.error !== "") return host.service.error
     if (!report) return "Starting…"
-    if (report.networks.length === 0) return "No Wi-Fi traffic recorded yet"
+    if (report.networks.length === 0) return "No traffic recorded yet"
     return ""
   }
 
@@ -71,15 +72,15 @@ PanelKeyCatcher {
 
     PanelHero {
       width: parent.width
-      title: root.report && root.report.current.length > 0 ? root.report.current.join(", ") : "Not on Wi-Fi"
-      meta: "Wi-Fi usage"
+      title: root.inUse.length > 0 ? root.inUse.map(function(n) { return root.host.networkLabel(n) }).join(", ") : "Not connected"
+      meta: "Network usage"
       detail: root.report ? Format.bytes(root.report.today.rx + root.report.today.tx) + " today" : ""
       foreground: root.foreground
       fontFamily: root.fontFamily
       iconComponent: Component {
         Text {
           textFormat: Text.PlainText
-          text: "\u{f05a9}"
+          text: root.inUse.length > 0 && root.inUse[0].wired ? "\u{f0200}" : "\u{f05a9}"
           color: root.foreground
           font.family: root.fontFamily
           font.pixelSize: Style.font.display
@@ -148,7 +149,7 @@ PanelKeyCatcher {
       readonly property string iconSource: desktopEntry && desktopEntry.icon
         ? Quickshell.iconPath(desktopEntry.icon, true) : ""
       readonly property string label: {
-        if (!isApp) return name
+        if (!isApp) return entry ? root.host.networkLabel(entry.data) : ""
         if (name === "") return root.report && root.report.attributesUdp ? "Other" : "Other (incl. QUIC/UDP)"
         return desktopEntry ? desktopEntry.name : name
       }

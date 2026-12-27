@@ -75,9 +75,9 @@ class SocketAccounting(unittest.TestCase):
         self.assertEqual(self.steps("", sock)[1][0][2], "docker")
 
 
-class Adapter(unittest.TestCase):
+class AdapterAccounting(unittest.TestCase):
     def wifi(self):
-        wifi = c.Wifi("wlan0")
+        wifi = c.Adapter("wlan0")
         wifi.ssid = "Home"
         wifi.counters = [1000, 1000]
         return wifi
@@ -131,7 +131,7 @@ class Adapter(unittest.TestCase):
 
 class Routing(unittest.TestCase):
     def collect(self, sock, active=False):
-        with mock.patch.object(c, "wifi_interfaces", return_value=["wlan0"]), \
+        with mock.patch.object(c, "physical_adapters", return_value={"wlan0": False}), \
                 mock.patch.object(c, "is_up", return_value=True), \
                 mock.patch.object(c, "active_ssid", return_value="Home"), \
                 mock.patch.object(c, "link_signature", return_value=("1", "1", "up")), \
@@ -154,6 +154,30 @@ class Routing(unittest.TestCase):
         self.assertEqual(self.collect(line(rx=4000, local="10.2.0.1")), {"firefox": 4000, "": 6000})
         self.assertEqual(self.collect(line(rx=4000, local="172.17.0.1")), {"": 10000})
         self.assertEqual(self.collect(line(rx=4000, peer="192.168.1.5")), {"": 10000})
+
+    def test_cable_and_wifi_together(self):
+        for master in (None, "br0"):  # Plain, and with the cable in a bridge.
+            holder = master or "eno1"
+            counters = {"eno1": [0, 0, 10000, 500], "wlan0": [0, 0, 300, 0]}
+            with mock.patch.object(c, "physical_adapters", return_value={"wlan0": False, "eno1": True}), \
+                    mock.patch.object(c, "master_of", lambda n: master if n == "eno1" else None), \
+                    mock.patch.object(c, "is_up", return_value=True), \
+                    mock.patch.object(c, "active_ssid", return_value="Home"), \
+                    mock.patch.object(c, "addresses", return_value={"192.168.1.5": holder, "192.168.1.6": "wlan0"}), \
+                    mock.patch.object(c, "uplink", return_value=holder), \
+                    mock.patch.object(c, "read_int", lambda p: counters[p.split("/")[4]].pop(0)), \
+                    mock.patch.object(c, "run", side_effect=["", line(rx=9000)]):
+                store = c.Store(":memory:")
+                collector = c.Collector(store)
+                collector.nethogs = mock.Mock(active=False)
+                collector.nethogs.step.return_value = {}
+                collector.step()
+                collector.step()
+            report = c.build_report(store, "day", collector.current(), False, collector.connected())
+            cable, home = report["networks"]
+            self.assertEqual((cable["wired"], cable["current"], cable["rx"]), (True, True, 10000))
+            self.assertEqual([(a["name"], a["rx"]) for a in cable["apps"]], [("firefox", 9000), ("", 1000)])
+            self.assertEqual((home["name"], home["current"], home["rx"]), ("Home", False, 300))
 
     def test_nethogs_replaces_direct_sockets_only(self):
         self.assertEqual(self.collect(line(rx=4000), active=True), {"": 10000})

@@ -1,6 +1,6 @@
 # Wifi Usage (`io.github.omar-ayman-ali.wifi-usage`)
 
-Omarchy bar widget that records how much each app downloads and uploads over Wi-Fi, separately for every network you join.
+Omarchy bar widget that records how much each app downloads and uploads, separately for every Wi-Fi network you join and for Ethernet.
 
 ![Wifi Usage preview](preview.png)
 
@@ -23,7 +23,7 @@ Recording starts when the plugin is enabled. Earlier traffic can't be recovered.
 
 ## Usage
 
-Click the up/down arrows on the bar. Each network has its own dropdown button that opens its list of apps; the network you are on starts open. Pick **Today**, **7 days**, **30 days** or **All** at the top.
+Click the up/down arrows on the bar. Each network has its own dropdown button that opens its list of apps; the one you are using starts open. Pick **Today**, **7 days**, **30 days** or **All** at the top.
 
 | Key | Action |
 |-----|--------|
@@ -47,12 +47,12 @@ omarchy bar set io.github.omar-ayman-ali.wifi-usage showTotal true
 
 ## What is counted
 
-- **A network's total** is what the Wi-Fi adapter itself reports.
+- **A network's total** is what the network adapter itself reports.
 - **An app's numbers** come from the kernel's counters for its TCP connections, read every 3 seconds. No root is needed.
 - **Other** is the rest: UDP, packet headers, connections too short to be seen, and containers or virtual machines. Browsers use QUIC, which is UDP, for sites such as YouTube, so **Other can be large** unless you set up nethogs below.
-- Traffic through a VPN counts toward the app that made it, while Wi-Fi is the connection the VPN runs over.
+- Traffic through a VPN counts toward the app that made it, under the connection the VPN runs over.
 - Web apps opened in Chromium share its connections, so they appear as Chromium. A command run in a terminal appears under its own name.
-- Wired traffic isn't counted.
+- **Ethernet** covers every wired adapter. With a cable and Wi-Fi both connected, Linux normally uses the cable, so apps appear there. The top of the panel shows which connection is in use.
 
 ### Optional: per-app QUIC and UDP
 
