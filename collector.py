@@ -197,7 +197,6 @@ class Nethogs:
         self.retry_at = 0
         self.buffer = b""
         self.totals = None  # None until the first complete refresh.
-        self.pending = {}
 
     @property
     def active(self):
