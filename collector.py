@@ -10,20 +10,22 @@ and needs no privileges:
   * Whatever the connections don't explain (UDP/QUIC, packet headers, very
     short connections) is stored under the empty app name, shown as "Other".
 
-If the user has given nethogs its packet-capture capabilities, it is used for
-traffic sent straight over an adapter instead, which attributes UDP/QUIC as well.
+If the user has set up a private copy of nethogs that may capture packets (see
+README), it is used for traffic sent straight over an adapter instead, which
+attributes UDP/QUIC as well.
 
-Protocol: one command per line on stdin ("watch <range>" or "unwatch"), one
-JSON report per line on stdout. End of input ends the collector.
+Protocol: one command per line on stdin, one JSON object per line on stdout.
+"watch <range>" asks for frequent reports and "details <range>" for the series
+behind the graphs as well; "unwatch" ends both. End of input ends the collector.
 """
 
+import bisect
 import datetime
 import fcntl
 import json
 import os
 import re
 import select
-import shutil
 import signal
 import sqlite3
 import subprocess
@@ -34,7 +36,13 @@ PLUGIN_ID = "io.github.omar-ayman-ali.wifi-usage"
 OTHER = ""
 # Stored as the network name for cables. No SSID can be this long.
 WIRED = "ethernet:every-cable-shares-this-one-name"
+# The user's own copy, so the system-wide nethogs never needs privileges.
+NETHOGS = "/usr/local/bin/wifi-usage-nethogs"
+NETHOGS_READ = 1 << 20  # Bytes per tick. A normal refresh is a few KB.
+NETHOGS_BUFFER = 1 << 20  # Bytes of a refresh that has not ended yet.
+NETHOGS_PROGRAMS = 4096
 TICK = 3
+DETAILS_REFRESH = 30  # Seconds, for ranges longer than a day.
 IDLE_REPORT = 60
 SSID_REFRESH = 30
 BUCKET = 1800
@@ -208,16 +216,15 @@ class Nethogs:
             worked = self.active
             self.stop()
             self.retry_at = time.monotonic() + (0 if worked else 3600)
-        path = shutil.which("nethogs")
-        if self.proc or not ifaces or not path or time.monotonic() < self.retry_at:
+        if self.proc or not ifaces or not os.access(NETHOGS, os.X_OK) or time.monotonic() < self.retry_at:
             return
         try:
-            os.getxattr(path, "security.capability")
+            os.getxattr(NETHOGS, "security.capability")
         except OSError:
             return  # Not set up for unprivileged use.
         self.ifaces = ifaces
         try:
-            self.proc = subprocess.Popen([path, "-t", "-C", "-v", "2", "-d", "1", *ifaces],
+            self.proc = subprocess.Popen([NETHOGS, "-t", "-C", "-v", "2", "-d", "1", *ifaces],
                                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                          stderr=subprocess.DEVNULL)
             os.set_blocking(self.proc.stdout.fileno(), False)
@@ -230,15 +237,23 @@ class Nethogs:
         out = {}
         if not self.proc:
             return out
-        while True:
+        budget = NETHOGS_READ
+        chunks = [self.buffer]
+        while budget > 0:
             try:
-                chunk = os.read(self.proc.stdout.fileno(), 65536)
+                chunk = os.read(self.proc.stdout.fileno(), min(65536, budget))
             except BlockingIOError:
                 break
             if not chunk:
                 break
-            self.buffer += chunk
-        *blocks, self.buffer = self.buffer.split(b"Refreshing:\n")
+            chunks.append(chunk)
+            budget -= len(chunk)
+        *blocks, self.buffer = b"".join(chunks).split(b"Refreshing:\n")
+        if budget <= 0 or len(self.buffer) > NETHOGS_BUFFER:
+            # Not output we can keep up with: do without it for an hour.
+            self.stop()
+            self.retry_at = time.monotonic() + 3600
+            return out
         for block in blocks:
             first = self.totals is None
             totals = dict(self.totals or {})
@@ -263,6 +278,8 @@ class Nethogs:
                 entry[0] += grew(rx, old[0] if old else 0)
                 entry[1] += grew(tx, old[1] if old else 0)
             self.totals = totals
+        if len(self.totals or ()) > NETHOGS_PROGRAMS:
+            self.stop()  # Started afresh on the next step, with nothing to remember.
         return out
 
     def stop(self):
@@ -432,6 +449,14 @@ class Store:
             "SELECT network, app, SUM(rx), SUM(tx) FROM usage WHERE bucket >= ? GROUP BY network, app",
             (since,)).fetchall()
 
+    def rows(self, since, until):
+        return self.db.execute(
+            "SELECT bucket, network, app, rx, tx FROM usage WHERE bucket >= ? AND bucket < ?",
+            (since, until))
+
+    def first(self):
+        return self.db.execute("SELECT MIN(bucket) FROM usage").fetchone()[0]
+
 
 def range_start(name, now=None):
     days = RANGES[name]
@@ -466,6 +491,57 @@ def build_report(store, name, current, attributes_udp, connected=()):
         "today": {"rx": max(0, sum(t[0] for t in today)), "tx": max(0, sum(t[1] for t in today))},
         "networks": sorted(networks.values(), key=lambda n: (not n["current"], -(n["rx"] + n["tx"]), n["name"])),
     }
+
+
+def midnight(date):
+    return int(datetime.datetime.combine(date, datetime.time()).timestamp())
+
+
+def slot_starts(name, first, now):
+    """How a range is divided for the graphs: (unit, [start of each slot])."""
+    today = now.date()
+    day = datetime.timedelta(days=1)
+    if RANGES[name] == 0:
+        # Real hours, so a day with a clock change has 23 or 25.
+        return "hour", list(range(midnight(today), midnight(today + day), 3600))
+    if RANGES[name] is not None:
+        return "day", [midnight(today - day * back) for back in range(RANGES[name], -1, -1)]
+    start = datetime.date.fromtimestamp(first) if first else today
+    start = min(start, today)
+    if (today - start).days <= 31:
+        return "day", [midnight(start + day * n) for n in range((today - start).days + 1)]
+    start -= day * start.weekday()
+    return "week", [midnight(start + day * n) for n in range(0, (today - start).days + 1, 7)]
+
+
+def build_details(store, name, now=None):
+    """Every app's traffic over time, and the period before it to compare with."""
+    now = now or datetime.datetime.now()
+    first = store.first()
+    unit, starts = slot_starts(name, first, now)
+    end = int(now.timestamp()) + 1
+    series = {}
+    for bucket, network, app, rx, tx in store.rows(starts[0], end):
+        entry = series.get((network, app))
+        if entry is None:
+            entry = series[network, app] = {"network": network, "app": app,
+                                            "rx": [0] * len(starts), "tx": [0] * len(starts)}
+        slot = bisect.bisect_right(starts, bucket) - 1
+        entry["rx"][slot] += rx
+        entry["tx"][slot] += tx
+    previous = None
+    if RANGES[name] is not None:
+        span = datetime.timedelta(days=RANGES[name] + 1)
+        since = midnight(now.date() - datetime.timedelta(days=RANGES[name]) - span)
+        # Only fair if we were already recording back then.
+        if first is not None and first < since + BUCKET:
+            totals = {}
+            for _, network, app, rx, tx in store.rows(since, int((now - span).timestamp())):
+                entry = totals.setdefault((network, app), {"network": network, "app": app, "rx": 0, "tx": 0})
+                entry["rx"] += rx
+                entry["tx"] += tx
+            previous = list(totals.values())
+    return {"details": name, "unit": unit, "starts": starts, "series": list(series.values()), "previous": previous}
 
 
 # -------------------------------------------------------------- main loop
@@ -554,6 +630,8 @@ def main():
 
     selected = "day"
     watching = False
+    detailed = False
+    detailed_at = 0
     reported = None
     due = 0
     pending = b""
@@ -567,10 +645,11 @@ def main():
                 *lines, pending = (pending + data).split(b"\n")
                 for line in lines:
                     words = line.decode("utf-8", "replace").split()
-                    if len(words) == 2 and words[0] == "watch" and words[1] in RANGES:
+                    if len(words) == 2 and words[0] in ("watch", "details") and words[1] in RANGES:
                         selected, watching, force = words[1], True, True
+                        detailed = words[0] == "details"
                     elif words == ["unwatch"]:
-                        watching = False
+                        watching = detailed = False
             now = time.monotonic()
             ticked = now >= due
             if ticked:
@@ -581,6 +660,9 @@ def main():
                                       collector.nethogs.active, collector.connected())
                 print(json.dumps(report), flush=True)
                 reported = now
+            if detailed and (force or ticked and (selected == "day" or now - detailed_at >= DETAILS_REFRESH)):
+                print(json.dumps(build_details(collector.store, selected)), flush=True)
+                detailed_at = now
     except BrokenPipeError:
         os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
     finally:

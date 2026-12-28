@@ -29,11 +29,17 @@ Click the up/down arrows on the bar. Each network has its own dropdown button th
 |-----|--------|
 | `j` / `k`, up / down | Move |
 | `h` / `l`, left / right | Change the period, or close / open a network |
-| `Enter`, `Space` | Open or close a network |
+| `Enter`, `Space` | Open or close a network, or press the button |
 | `Tab` | Next panel |
 | `Esc` | Close |
 
-To open it from a key binding:
+### Detailed graphs
+
+The **Detailed graphs** button at the end of the panel opens a window with downloads and uploads over time (per hour, day or week), the busiest moment, a comparison with the period before, and every app's share. Pick a network at the top, and click an app to see only its traffic. Point at a bar for its numbers. In the window, left / right changes the period, `Tab` the network, up / down the app, and `Esc` closes it.
+
+### Key binding and bar total
+
+To open the panel from a key binding:
 
 ```bash
 omarchy-shell io.github.omar-ayman-ali.wifi-usage toggle
@@ -56,17 +62,37 @@ omarchy bar set io.github.omar-ayman-ali.wifi-usage showTotal true
 
 ### Optional: per-app QUIC and UDP
 
-If [nethogs](https://github.com/raboof/nethogs) is installed and allowed to capture packets, the plugin uses it automatically and QUIC/UDP goes to the right app:
+With [nethogs](https://github.com/raboof/nethogs) allowed to capture packets, QUIC/UDP goes to the right app. The plugin never sets this up itself, and it only uses a separate copy that **your account alone** can run; the system's own nethogs stays unprivileged.
 
 ```bash
 sudo pacman -S nethogs
 ```
 
+Make the copy, readable by root only:
+
 ```bash
-sudo setcap "cap_net_admin,cap_net_raw,cap_dac_read_search,cap_sys_ptrace+ep" /usr/bin/nethogs
+sudo install -m 0700 /usr/bin/nethogs /usr/local/bin/wifi-usage-nethogs
 ```
 
-This lets every user on the computer run nethogs without a password and see which programs use the network. The plugin never does this itself. A nethogs update clears the permission, so repeat the second command afterwards. To undo it:
+Let your account, and no other, run it:
+
+```bash
+sudo setfacl -m "u:$(id -un):rx" /usr/local/bin/wifi-usage-nethogs
+```
+
+Then let it capture packets:
+
+```bash
+sudo setcap cap_net_admin,cap_net_raw+ep /usr/local/bin/wifi-usage-nethogs
+```
+
+Know what this allows: any program running as you can then use this copy to watch the computer's network traffic without a password. It can't look into other users' processes, so their traffic stays in **Other**. So does part of a transfer too fast for nethogs to keep up with, at several gigabits per second. The plugin picks it up within a few seconds. After a nethogs update, repeat the last three commands to update the copy too. To undo it all:
+
+```bash
+sudo rm /usr/local/bin/wifi-usage-nethogs
+```
+
+Version 1.1 and older asked you to give `/usr/bin/nethogs` itself these permissions. If you did, take them back, since every user could use them:
 
 ```bash
 sudo setcap -r /usr/bin/nethogs
@@ -95,7 +121,7 @@ rm -r ~/.local/state/io.github.omar-ayman-ali.wifi-usage
 ## Development
 
 ```bash
-python3 -m unittest discover -s test
+python3 -m unittest discover -s test && node test/test_stats.js
 ```
 
 ## License

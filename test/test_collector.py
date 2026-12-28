@@ -3,6 +3,8 @@
 import datetime
 import os
 import sys
+import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -182,6 +184,82 @@ class Routing(unittest.TestCase):
     def test_nethogs_replaces_direct_sockets_only(self):
         self.assertEqual(self.collect(line(rx=4000), active=True), {"": 10000})
         self.assertEqual(self.collect(line(rx=4000, local="10.2.0.1"), active=True), {"firefox": 4000, "": 6000})
+
+
+class NethogsLimits(unittest.TestCase):
+    def feed(self, data):
+        """A step over what nethogs wrote, without running it."""
+        with tempfile.TemporaryFile() as handle:
+            handle.write(data)
+            handle.seek(0)
+            hogs = c.Nethogs()
+            hogs.proc = mock.Mock(stdout=handle)
+            hogs.proc.poll.return_value = None
+            with mock.patch.object(c, "app_for_pid", return_value="firefox"):
+                out = hogs.step()
+            return hogs, out
+
+    def test_growth_is_counted(self):
+        refresh = b"/usr/bin/firefox/12/1000\t%d\t%d\n\nRefreshing:\n"
+        hogs, out = self.feed(b"Refreshing:\n" + refresh % (10, 100) + refresh % (15, 400))
+        self.assertEqual(out, {"firefox": [400, 15]})
+        self.assertTrue(hogs.active)
+
+    def test_endless_output_is_given_up(self):
+        for data in (b"Refreshing:\n" * 200000, b"x" * (c.NETHOGS_READ + 5)):
+            hogs, out = self.feed(data)
+            self.assertEqual((out, hogs.proc, hogs.buffer), ({}, None, b""))
+            self.assertGreater(hogs.retry_at, time.monotonic() + 3000)
+
+    def test_an_unfinished_refresh_cannot_grow_forever(self):
+        with mock.patch.object(c, "NETHOGS_BUFFER", 1000):
+            hogs, _ = self.feed(b"x" * 1001)
+        self.assertIsNone(hogs.proc)
+
+    def test_too_many_programs_start_it_afresh(self):
+        with mock.patch.object(c, "NETHOGS_PROGRAMS", 1):
+            hogs, _ = self.feed(b"a/1/0\t1\t1\nb/2/0\t1\t1\nRefreshing:\n")
+        self.assertIsNone(hogs.proc)
+        self.assertEqual(hogs.retry_at, 0)
+
+
+class Details(unittest.TestCase):
+    now = datetime.datetime(2026, 5, 20, 14, 40)  # A Wednesday.
+
+    def at(self, **back):
+        return (self.now - datetime.timedelta(**back)).timestamp()
+
+    def test_slots(self):
+        for name, unit, count in (("day", "hour", 24), ("week", "day", 7), ("month", "day", 30)):
+            got, starts = c.slot_starts(name, None, self.now)
+            self.assertEqual((got, len(starts)), (unit, count))
+            self.assertEqual(starts, sorted(starts))
+        self.assertEqual(c.slot_starts("all", None, self.now)[1], [c.midnight(self.now.date())])
+        self.assertEqual(len(c.slot_starts("all", self.at(days=31), self.now)[1]), 32)
+        unit, starts = c.slot_starts("all", self.at(days=40), self.now)
+        self.assertEqual((unit, len(starts)), ("week", 7))
+        self.assertLessEqual(starts[0], self.at(days=40))
+        self.assertEqual({datetime.date.fromtimestamp(s).weekday() for s in starts}, {0})
+
+    def test_every_byte_lands_in_one_slot(self):
+        store = c.Store(":memory:")
+        for back in range(400):
+            store.add("Home", {"firefox": (10, 1)}, self.at(hours=back * 5))
+        for name in c.RANGES:
+            details = c.build_details(store, name, self.now)
+            start = details["starts"][0]
+            expected = sum(rx for _, _, rx, _ in store.totals(start))
+            self.assertEqual(sum(sum(s["rx"]) for s in details["series"]), expected)
+
+    def test_comparison_covers_the_same_part_of_the_period_before(self):
+        store = c.Store(":memory:")
+        store.add("Home", {"old": (1, 1)}, self.at(days=3))
+        store.add("Home", {"firefox": (100, 10)}, self.at(days=1, hours=2))
+        store.add("Home", {"firefox": (999, 999)}, self.at(days=1, hours=-2))  # Later than now, yesterday.
+        self.assertEqual(c.build_details(store, "day", self.now)["previous"],
+                         [{"network": "Home", "app": "firefox", "rx": 100, "tx": 10}])
+        self.assertIsNone(c.build_details(store, "week", self.now)["previous"])  # Not recording yet.
+        self.assertIsNone(c.build_details(store, "all", self.now)["previous"])
 
 
 class Reports(unittest.TestCase):

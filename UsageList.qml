@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls
 import Quickshell
-import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -40,6 +39,7 @@ PanelKeyCatcher {
   anchors.fill: parent
   implicitHeight: header.implicitHeight + Style.spacing.panelGap
     + (message !== "" ? notice.implicitHeight + Style.spacing.panelGap : 0) + listHeight
+    + Style.spacing.panelGap + detailsButton.height
 
   onMoveRequested: function(dx, dy) {
     pointerGate.reset()
@@ -115,11 +115,25 @@ PanelKeyCatcher {
     wrapMode: Text.WordWrap
   }
 
+  Button {
+    id: detailsButton
+    anchors.bottom: parent.bottom
+    width: parent.width
+    text: "Detailed graphs"
+    iconText: "\u{f0128}"
+    bordered: true
+    foreground: root.foreground
+    fontFamily: root.fontFamily
+    hasCursor: root.host.cursorActive && root.host.cursorKey === root.host.detailsKey
+    onClicked: root.host.openDetails()
+  }
+
   ListView {
     id: list
     anchors.top: notice.visible ? notice.bottom : header.bottom
     anchors.topMargin: Style.spacing.panelGap
-    anchors.bottom: parent.bottom
+    anchors.bottom: detailsButton.top
+    anchors.bottomMargin: Style.spacing.panelGap
     width: parent.width
     spacing: Style.spacing.labelGap
     clip: true
@@ -144,14 +158,10 @@ PanelKeyCatcher {
       readonly property string name: entry ? entry.data.name : ""
       readonly property real rx: entry ? entry.data.rx : 0
       readonly property real tx: entry ? entry.data.tx : 0
-      readonly property var desktopEntry: isApp && name !== "" && DesktopEntries.applications.values.length > 0
-        ? DesktopEntries.heuristicLookup(name) : null
-      readonly property string iconSource: desktopEntry && desktopEntry.icon
-        ? Quickshell.iconPath(desktopEntry.icon, true) : ""
       readonly property string label: {
         if (!isApp) return entry ? root.host.networkLabel(entry.data) : ""
         if (name === "") return root.report && root.report.attributesUdp ? "Other" : "Other (incl. QUIC/UDP)"
-        return desktopEntry ? desktopEntry.name : name
+        return icon.label
       }
 
       width: ListView.view.width
@@ -168,22 +178,24 @@ PanelKeyCatcher {
         width: Style.font.iconLarge
         height: Style.font.iconLarge
 
-        IconImage {
+        AppIcon {
+          id: icon
           anchors.fill: parent
-          visible: row.iconSource !== ""
-          source: row.iconSource
+          visible: row.isApp
+          name: row.isApp ? row.name : ""
+          fontFamily: root.fontFamily
+          foreground: row.name === "" ? root.dim : root.foreground
         }
 
         Text {
           textFormat: Text.PlainText
           anchors.centerIn: parent
-          visible: row.iconSource === ""
-          // An application window, or the dropdown's chevron.
-          text: row.isApp ? "\u{f08c6}" : "\u{f0140}"
-          rotation: row.isApp || (row.entry && row.entry.open) ? 0 : -90
-          color: row.isApp ? root.dim : root.foreground
+          visible: !row.isApp
+          text: "\u{f0140}"
+          rotation: row.entry && row.entry.open ? 0 : -90
+          color: root.foreground
           font.family: root.fontFamily
-          font.pixelSize: row.isApp ? Style.font.icon : Style.font.iconLarge
+          font.pixelSize: Style.font.iconLarge
           Behavior on rotation {
             NumberAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic }
           }

@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "io.github.omar-ayman-ali.wifi-usage",
   "name": "Wifi Usage",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "Omar Ali",
   "license": "MIT",
-  "description": "Downloads and uploads of every app, per Wi-Fi network and Ethernet, for today, the last 7 or 30 days, or all time.",
+  "description": "Downloads and uploads of every app, per Wi-Fi network and Ethernet, for today, the last 7 or 30 days, or all time, with detailed graphs.",
   "kinds": [
     "service",
     "bar-widget"

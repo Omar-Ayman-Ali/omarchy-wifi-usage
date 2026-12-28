@@ -45,7 +45,11 @@ Panel {
     return map
   }
 
-  // The keyboard/mouse cursor: a row key, or "" for the range buttons.
+  // Everything the keyboard can stop at below the range buttons.
+  readonly property string detailsKey: "details"
+  readonly property var stops: rowKeys.concat(detailsKey)
+
+  // The keyboard/mouse cursor: one of the stops, or "" for the range buttons.
   property string cursorKey: ""
   property bool cursorActive: false
 
@@ -96,13 +100,13 @@ Panel {
       cursorActive = true
       return
     }
-    var index = rowKeys.indexOf(cursorKey)
+    var index = stops.indexOf(cursorKey)
     if (dy !== 0) {
-      index = Math.max(-1, Math.min(rowKeys.length - 1, index + dy))
-      cursorKey = index < 0 ? "" : rowKeys[index]
+      index = Math.max(-1, Math.min(stops.length - 1, index + dy))
+      cursorKey = index < 0 ? "" : stops[index]
     } else if (index < 0) {
       stepRange(dx)
-    } else {
+    } else if (index < rows.length) {
       setExpanded(rows[index].network, dx > 0)
       if (dx < 0) cursorKey = "n:" + rows[index].network
     }
@@ -114,7 +118,14 @@ Panel {
     service.setRange(ranges[Math.max(0, Math.min(ranges.length - 1, at + delta))].value)
   }
 
+  function openDetails() {
+    if (!service) return
+    close()
+    service.openDetails()
+  }
+
   function activate(key) {
+    if (key === detailsKey) return openDetails()
     var row = rowsByKey[key]
     if (!row) return
     cursorKey = "n:" + row.network

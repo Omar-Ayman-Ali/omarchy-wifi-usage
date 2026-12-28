@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import Quickshell.Io
 
 // Owns the one collector process, however many monitors show the widget, and
@@ -13,6 +14,10 @@ Item {
   property string range: "day"
   property string error: ""
   property int watchers: 0
+
+  // The series behind the graphs, only while their window is open.
+  property var details: null
+  property bool detailsOpen: false
 
   readonly property string sourceDir: manifest ? String(manifest.__sourceDir || "") : ""
 
@@ -33,7 +38,30 @@ Item {
   }
 
   function sendWatch() {
-    if (watchers > 0 && collector.running) collector.write("watch " + range + "\n")
+    if (watchers > 0 && collector.running) collector.write((detailsOpen ? "details " : "watch ") + range + "\n")
+  }
+
+  function openDetails() {
+    if (!detailsOpen) {
+      detailsOpen = true
+      watch()
+    } else if (detailsWindow.item) {
+      detailsWindow.item.raise()
+    }
+  }
+
+  function closeDetails() {
+    if (!detailsOpen) return
+    detailsOpen = false
+    details = null
+    unwatch()
+    sendWatch()
+  }
+
+  LazyLoader {
+    id: detailsWindow
+    active: root.detailsOpen
+    Details { service: root }
   }
 
   // Set here rather than bound: a binding could still hold the old path when
@@ -57,7 +85,9 @@ Item {
     stdout: SplitParser {
       onRead: function(line) {
         try {
-          root.report = JSON.parse(line)
+          var data = JSON.parse(line)
+          if (!data.details) root.report = data
+          else if (root.detailsOpen) root.details = data
           root.error = ""
         } catch (e) {
           console.warn("wifi-usage: unreadable report: " + e)

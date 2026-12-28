@@ -11,3 +11,9 @@ function bytes(count) {
   }
   return (unit > 0 && value < 9.95 ? value.toFixed(1) : Math.round(value)) + " " + units[unit]
 }
+
+function percent(part, whole) {
+  if (!(whole > 0)) return "0%"
+  var value = 100 * part / whole
+  return value > 0 && value < 1 ? "<1%" : Math.round(value) + "%"
+}
