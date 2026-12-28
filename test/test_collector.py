@@ -67,6 +67,18 @@ class SocketAccounting(unittest.TestCase):
         self.assertEqual(result[1], [])
         self.assertEqual(result[2][0][3:], (1, 0))
 
+    def test_a_connection_missing_from_one_listing_is_not_recounted(self):
+        sockets = c.Sockets()
+        moved = []
+        for listing in ("", line(tx=500), "", line(tx=600)):
+            with mock.patch.object(c, "run", return_value=listing):
+                moved.append(sum(d[4] for d in sockets.step()))
+        self.assertEqual(moved, [0, 500, 0, 100])
+        with mock.patch.object(c, "run", return_value=""):
+            for _ in range(c.SOCKET_MEMORY + 1):
+                sockets.step()
+        self.assertEqual(sockets.seen, {})
+
     def test_addresses(self):
         self.assertEqual(c.address("[fe80::1%wlan0]:443"), "fe80::1")
         self.assertEqual(c.address("[::ffff:10.0.0.2]:22"), "10.0.0.2")

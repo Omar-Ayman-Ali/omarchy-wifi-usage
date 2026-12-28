@@ -42,6 +42,7 @@ NETHOGS_READ = 1 << 20  # Bytes per tick. A normal refresh is a few KB.
 NETHOGS_BUFFER = 1 << 20  # Bytes of a refresh that has not ended yet.
 NETHOGS_PROGRAMS = 4096
 TICK = 3
+SOCKET_MEMORY = 20  # Listings a connection may be missing from.
 DETAILS_REFRESH = 30  # Seconds, for ranges longer than a day.
 IDLE_REPORT = 60
 SSID_REFRESH = 30
@@ -180,13 +181,16 @@ class Sockets:
         first = self.seen is None
         known = self.seen or {}
         deltas = []
-        self.seen = {}
+        # A listing can miss a live connection. Forgetting it at once would count
+        # everything it ever moved again when it is back.
+        self.seen = {cookie: {**sock, "missed": sock["missed"] + 1} for cookie, sock in known.items()
+                     if cookie not in current and sock["missed"] < SOCKET_MEMORY}
         for cookie, sock in current.items():
             before = known.get(cookie)
             app = before["app"] if before else None
             if app is None:
                 app = app_for_pid(sock["pid"], sock["comm"]) if sock["pid"] else app_from_cgroup(sock["cgroup"])
-            self.seen[cookie] = {"app": app, "rx": sock["rx"], "tx": sock["tx"]}
+            self.seen[cookie] = {"app": app, "rx": sock["rx"], "tx": sock["tx"], "missed": 0}
             if first:
                 continue  # Bytes from before we were running are not ours to count.
             rx = grew(sock["rx"], before["rx"] if before else 0)
