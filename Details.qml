@@ -5,6 +5,7 @@ import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "Apps.js" as Apps
 import "Format.js" as Format
 import "Stats.js" as Stats
 
@@ -34,7 +35,9 @@ FloatingWindow {
 
   readonly property var summary: details ? Stats.summarize(details, network, app) : null
   readonly property real total: summary ? summary.totalRx + summary.totalTx : 0
-  readonly property var appKeys: ["*"].concat(summary ? summary.apps.map(function(a) { return "a:" + a.name }) : [])
+  readonly property var appKeys: ["*"].concat(summary ? Apps.sorted(summary.apps, service.order, function(name) {
+    return Apps.label(DesktopEntries, name)
+  }).map(function(a) { return "a:" + a.name }) : [])
   readonly property var appsByKey: {
     var map = ({})
     if (summary) summary.apps.forEach(function(a) { map["a:" + a.name] = a })
@@ -144,6 +147,7 @@ FloatingWindow {
     Component.onCompleted: forceActiveFocus()
 
     onCloseRequested: root.service.closeDetails()
+    onTextKey: function(text) { if (text === "s") root.service.nextOrder() }
     onMoveRequested: function(dx, dy) {
       if (dx !== 0) {
         var at = root.ranges.findIndex(function(r) { return r.value === root.service.range })
@@ -355,10 +359,27 @@ FloatingWindow {
           }
         }
 
-        Label {
+        Flow {
           visible: root.message === ""
-          text: "Apps"
-          font.bold: true
+          width: parent.width
+          spacing: Style.spacing.lg
+
+          Label {
+            height: orders.height
+            verticalAlignment: Text.AlignVCenter
+            text: "Apps, sorted by"
+            font.bold: true
+          }
+          ButtonGroup {
+            id: orders
+            options: Apps.orders
+            value: root.service.order
+            foreground: root.foreground
+            background: Commons.Color.popups.background
+            fontFamily: root.fontFamily
+            focusable: false
+            onChanged: function(value) { root.service.order = value }
+          }
         }
 
         Column {

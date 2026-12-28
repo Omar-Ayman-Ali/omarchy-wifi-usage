@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
+import "Apps.js" as Apps
 
 // An app's icon and proper name, from nothing but its program name. Programs
 // without an icon of their own get a symbol for what they do, or their initial.
@@ -12,22 +13,6 @@ Item {
   property string name: ""
   property string fontFamily: Style.font.family
   property color foreground: Commons.Color.popups.text
-
-  // Programs whose name differs from their desktop entry's.
-  readonly property var aliases: ({
-    brave: "brave-browser",
-    chrome: "google-chrome",
-    claude: "com.anthropic.Claude",
-    "claude-desktop": "com.anthropic.Claude",
-    ghostty: "com.mitchellh.ghostty",
-    msedge: "microsoft-edge",
-    nautilus: "org.gnome.Nautilus",
-    steamwebhelper: "steam",
-    telegram: "org.telegram.desktop",
-    "telegram-desktop": "org.telegram.desktop",
-    "vivaldi-bin": "vivaldi-stable",
-    "zen-bin": "zen"
-  })
 
   readonly property var symbols: [
     { match: /^(networkmanager|nm-.*|systemd-.*|avahi-daemon|dhcpcd|iwd|wpa_supplicant|chronyd|ntpd|geoclue)$/, glyph: "\u{f0317}" },
@@ -43,22 +28,7 @@ Item {
     { match: /^(claude.*|codex|opencode|ollama|gemini)$/, glyph: "\u{f06a9}" }
   ]
 
-  readonly property var entry: {
-    // Named so that this runs again once the desktop entries are read.
-    var apps = DesktopEntries.applications.values
-    if (name === "" || apps.length === 0) return null
-    var known = aliases[name.toLowerCase()]
-    var found = known ? DesktopEntries.byId(known) : null
-    if (found) return found
-    found = DesktopEntries.heuristicLookup(name)
-    if (found) return found
-    var wanted = name.toLowerCase()
-    for (var i = 0; i < apps.length; i++) {
-      var program = apps[i].command && apps[i].command.length > 0 ? String(apps[i].command[0]) : ""
-      if (program.split("/").pop().toLowerCase() === wanted) return apps[i]
-    }
-    return null
-  }
+  readonly property var entry: Apps.find(DesktopEntries, name)
   readonly property string label: entry && entry.name ? entry.name : name
 
   readonly property string source: {

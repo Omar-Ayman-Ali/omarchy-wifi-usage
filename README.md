@@ -23,19 +23,20 @@ Recording starts when the plugin is enabled. Earlier traffic can't be recovered.
 
 ## Usage
 
-Click the up/down arrows on the bar. Each network has its own dropdown button that opens its list of apps; the one you are using starts open. Pick **Today**, **7 days**, **30 days** or **All** at the top.
+Click the up/down arrows on the bar. Each network has its own dropdown button that opens its list of apps; the one you are using starts open. Pick **Today**, **7 days**, **30 days** or **All** at the top. The button beside them changes how apps are sorted: by total, downloads, uploads or name.
 
 | Key | Action |
 |-----|--------|
 | `j` / `k`, up / down | Move |
 | `h` / `l`, left / right | Change the period, or close / open a network |
 | `Enter`, `Space` | Open or close a network, or press the button |
+| `s` | Sort apps by total, downloads, uploads or name |
 | `Tab` | Next panel |
 | `Esc` | Close |
 
 ### Detailed graphs
 
-The **Detailed graphs** button at the end of the panel opens a window with downloads and uploads over time (per hour, day or week), the busiest moment, a comparison with the period before, and every app's share. Pick a network at the top, and click an app to see only its traffic. Point at a bar for its numbers. In the window, left / right changes the period, `Tab` the network, up / down the app, and `Esc` closes it.
+The **Detailed graphs** button at the end of the panel opens a window with downloads and uploads over time (per hour, day or week), the busiest moment, a comparison with the period before, and every app's share. Pick a network at the top, and click an app to see only its traffic. Point at a bar for its numbers. In the window, left / right changes the period, `Tab` the network, up / down the app, `s` the sorting, and `Esc` closes it.
 
 ### Key binding and bar total
 

@@ -1,6 +1,8 @@
 import QtQuick
+import Quickshell
 import qs.Commons as Commons
 import qs.Ui
+import "Apps.js" as Apps
 import "Format.js" as Format
 
 Panel {
@@ -28,6 +30,8 @@ Panel {
   ]
   readonly property string range: service ? service.range : "day"
 
+  readonly property string order: service ? service.order : "total"
+
   // Networks the user opened or closed by hand. The rest follow the default:
   // the network in use open, the others closed.
   property var toggled: ({})
@@ -37,7 +41,7 @@ Panel {
 
   // The panel's list, one key per visible row, and what each key stands for.
   // Keys keep their rows alive while the numbers under them change.
-  readonly property var rows: buildRows(report, toggled)
+  readonly property var rows: buildRows(report, toggled, order)
   readonly property var rowKeys: rows.map(function(row) { return row.key })
   readonly property var rowsByKey: {
     var map = ({})
@@ -70,7 +74,7 @@ Panel {
     return toggled[network.name] === undefined ? network.current : toggled[network.name]
   }
 
-  function buildRows(source) {
+  function buildRows(source, toggled, order) {
     var out = []
     var networks = source ? source.networks : []
     for (var i = 0; i < networks.length; i++) {
@@ -81,9 +85,10 @@ Panel {
       var peak = 0
       for (var j = 0; j < network.apps.length; j++)
         peak = Math.max(peak, network.apps[j].rx + network.apps[j].tx)
-      for (var k = 0; k < network.apps.length; k++)
-        out.push({ key: "a:" + network.name + "\n" + network.apps[k].name, app: true, network: network.name,
-                   open: false, data: network.apps[k], peak: peak })
+      var apps = Apps.sorted(network.apps, order, function(name) { return Apps.label(DesktopEntries, name) })
+      for (var k = 0; k < apps.length; k++)
+        out.push({ key: "a:" + network.name + "\n" + apps[k].name, app: true, network: network.name,
+                   open: false, data: apps[k], peak: peak })
     }
     return out
   }

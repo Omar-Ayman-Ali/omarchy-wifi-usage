@@ -37,4 +37,14 @@ assert.deepEqual([S.change(120, 100), S.change(80, 100), S.change(100, 100), S.c
   ["20% more", "20% less", "the same", "", "20× as much"])
 assert.deepEqual([F.percent(1, 1000), F.percent(1, 2), F.percent(0, 0)], ["<1%", "50%", "0%"])
 assert.equal(F.bytes(999600), "1.0 MB")
+const A = load("Apps.js", "sorted, find, label")
+const apps = [{ name: "", rx: 99, tx: 99 }, { name: "zed", rx: 5, tx: 1 }, { name: "x.beta", rx: 1, tx: 8 }, { name: "cat", rx: 4, tx: 1 }]
+const order = by => A.sorted(apps, by, n => n === "x.beta" ? "Beta" : n).map(a => a.name)
+assert.deepEqual(order("total"), ["x.beta", "zed", "cat", ""])
+assert.deepEqual(order("rx"), ["zed", "cat", "x.beta", ""])
+assert.deepEqual(order("tx"), ["x.beta", "cat", "zed", ""])
+assert.deepEqual(order("name"), ["x.beta", "cat", "zed", ""])
+assert.equal(apps[0].name, "")
+const desktop = { applications: { values: [{ name: "Foo", command: ["/usr/bin/foo-bin", "%U"] }] }, byId: () => null, heuristicLookup: () => null }
+assert.deepEqual([A.label(desktop, "foo-bin"), A.label(desktop, "bar"), A.label(desktop, "")], ["Foo", "bar", ""])
 console.log("ok")

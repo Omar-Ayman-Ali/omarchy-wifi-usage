@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "Apps.js" as Apps
 
 // Owns the one collector process, however many monitors show the widget, and
 // holds the latest report for them.
@@ -13,6 +14,8 @@ Item {
   property var report: null
   property string range: "day"
   property string error: ""
+  // How apps are ordered, in the panel and the graphs alike.
+  property string order: "total"
   property int watchers: 0
 
   // The series behind the graphs, only while their window is open.
@@ -35,6 +38,11 @@ Item {
   function setRange(value) {
     range = value
     sendWatch()
+  }
+
+  function nextOrder() {
+    var at = Apps.orders.findIndex(function(o) { return o.value === root.order })
+    order = Apps.orders[(at + 1) % Apps.orders.length].value
   }
 
   function sendWatch() {

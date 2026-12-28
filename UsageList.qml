@@ -4,6 +4,7 @@ import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "Apps.js" as Apps
 import "Format.js" as Format
 
 // The panel's content: range buttons over one dropdown per network.
@@ -49,6 +50,7 @@ PanelKeyCatcher {
   }
   onActivateRequested: if (host.cursorActive) host.activate(host.cursorKey)
   onCloseRequested: host.close()
+  onTextKey: function(text) { if (text === "s" && host.service) host.service.nextOrder() }
   onTabRequested: function(direction) { host.switchPanel(direction) }
 
   PointerMoveGate {
@@ -88,16 +90,34 @@ PanelKeyCatcher {
       }
     }
 
-    ButtonGroup {
-      options: root.host.ranges
-      value: root.host.range
-      foreground: root.foreground
-      background: Commons.Color.popups.background
-      fontFamily: root.fontFamily
-      focusable: false
-      cursorIndex: root.host.cursorActive && root.host.cursorKey === ""
-        ? root.host.ranges.findIndex(function(r) { return r.value === root.host.range }) : -1
-      onChanged: function(value) { if (root.host.service) root.host.service.setRange(value) }
+    Item {
+      width: parent.width
+      height: periods.height
+
+      ButtonGroup {
+        id: periods
+        options: root.host.ranges
+        value: root.host.range
+        foreground: root.foreground
+        background: Commons.Color.popups.background
+        fontFamily: root.fontFamily
+        focusable: false
+        cursorIndex: root.host.cursorActive && root.host.cursorKey === ""
+          ? root.host.ranges.findIndex(function(r) { return r.value === root.host.range }) : -1
+        onChanged: function(value) { if (root.host.service) root.host.service.setRange(value) }
+      }
+
+      Button {
+        anchors.right: parent.right
+        height: parent.height
+        iconText: "\u{f04ba}"
+        text: Apps.orders.find(function(o) { return o.value === root.host.order }).label
+        tooltipText: "Sort apps by"
+        horizontalPadding: Style.spacing.md
+        foreground: root.foreground
+        fontFamily: root.fontFamily
+        onClicked: if (root.host.service) root.host.service.nextOrder()
+      }
     }
   }
 
